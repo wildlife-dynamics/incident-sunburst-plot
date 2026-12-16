@@ -39,7 +39,6 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
         .validate()
         .set_task_instance_id("workflow_details")
         .handle_errors()
-        .with_tracing()
         .skipif(
             conditions=[
                 any_is_empty_df,
@@ -47,6 +46,7 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
             ],
             unpack_depth=1,
         )
+        .with_tracing()
         .partial(**(params.get("workflow_details") or {}))
         .call()
     )
@@ -56,7 +56,6 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
         .validate()
         .set_task_instance_id("er_client")
         .handle_errors()
-        .with_tracing()
         .skipif(
             conditions=[
                 any_is_empty_df,
@@ -64,6 +63,7 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
             ],
             unpack_depth=1,
         )
+        .with_tracing()
         .partial(**(params.get("er_client") or {}))
         .call()
     )
@@ -73,7 +73,6 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
         .validate()
         .set_task_instance_id("time_range")
         .handle_errors()
-        .with_tracing()
         .skipif(
             conditions=[
                 any_is_empty_df,
@@ -81,6 +80,7 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
             ],
             unpack_depth=1,
         )
+        .with_tracing()
         .partial(time_format="%d %b %Y %H:%M:%S %Z", **(params.get("time_range") or {}))
         .call()
     )
@@ -90,7 +90,6 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
         .validate()
         .set_task_instance_id("groupers")
         .handle_errors()
-        .with_tracing()
         .skipif(
             conditions=[
                 any_is_empty_df,
@@ -98,6 +97,7 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
             ],
             unpack_depth=1,
         )
+        .with_tracing()
         .partial(**(params.get("groupers") or {}))
         .call()
     )
@@ -107,7 +107,6 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
         .validate()
         .set_task_instance_id("incident_events")
         .handle_errors()
-        .with_tracing()
         .skipif(
             conditions=[
                 any_is_empty_df,
@@ -115,6 +114,7 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
             ],
             unpack_depth=1,
         )
+        .with_tracing()
         .partial(
             client=er_client,
             time_range=time_range,
@@ -125,12 +125,13 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
         .call()
     )
 
+    del er_client
+
     event_type_colors = (
         task(color_map_by_frequency)
         .validate()
         .set_task_instance_id("event_type_colors")
         .handle_errors()
-        .with_tracing()
         .skipif(
             conditions=[
                 any_is_empty_df,
@@ -138,6 +139,7 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
             ],
             unpack_depth=1,
         )
+        .with_tracing()
         .partial(
             df=incident_events,
             input_column_name="event_type_display",
@@ -169,7 +171,6 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
         .validate()
         .set_task_instance_id("incident_data")
         .handle_errors()
-        .with_tracing()
         .skipif(
             conditions=[
                 any_is_empty_df,
@@ -177,22 +178,26 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
             ],
             unpack_depth=1,
         )
+        .with_tracing()
         .partial(
             df=incident_events,
             input_column_name="event_type_display",
             output_column_name="event_type_color",
             colormap=event_type_colors,
+            no_data_color=None,
+            no_data_value=None,
             **(params.get("incident_data") or {}),
         )
         .call()
     )
+
+    del incident_events, event_type_colors
 
     incidents_split = (
         task(split_groups)
         .validate()
         .set_task_instance_id("incidents_split")
         .handle_errors()
-        .with_tracing()
         .skipif(
             conditions=[
                 any_is_empty_df,
@@ -200,18 +205,20 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
             ],
             unpack_depth=1,
         )
+        .with_tracing()
         .partial(
             df=incident_data, groupers=groupers, **(params.get("incidents_split") or {})
         )
         .call()
     )
 
+    del incident_data
+
     sunburst = (
         task(draw_sunburst_chart)
         .validate()
         .set_task_instance_id("sunburst")
         .handle_errors()
-        .with_tracing()
         .skipif(
             conditions=[
                 any_is_empty_df,
@@ -219,6 +226,7 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
             ],
             unpack_depth=1,
         )
+        .with_tracing()
         .partial(
             ring_columns=["incident", "event_type_display"],
             value_column=None,
@@ -230,17 +238,19 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
             expand_other=True,
             plot_style={"insidetextorientation": "radial", "leaf_opacity": 1},
             layout_style=None,
+            output_type="html",
             **(params.get("sunburst") or {}),
         )
         .mapvalues(argnames=["dataframe"], argvalues=incidents_split)
     )
+
+    del incidents_split
 
     sunburst_html = (
         task(persist_text)
         .validate()
         .set_task_instance_id("sunburst_html")
         .handle_errors()
-        .with_tracing()
         .skipif(
             conditions=[
                 any_is_empty_df,
@@ -248,6 +258,7 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
             ],
             unpack_depth=1,
         )
+        .with_tracing()
         .partial(
             root_path=os.environ["ECOSCOPE_WORKFLOWS_RESULTS"],
             filename_suffix="incident_sunburst",
@@ -256,18 +267,20 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
         .mapvalues(argnames=["text"], argvalues=sunburst)
     )
 
+    del sunburst
+
     sunburst_widget = (
         task(create_plot_widget_single_view)
         .validate()
         .set_task_instance_id("sunburst_widget")
         .handle_errors()
-        .with_tracing()
         .skipif(
             conditions=[
                 never,
             ],
             unpack_depth=1,
         )
+        .with_tracing()
         .partial(
             title="Events by incident and event type",
             **(params.get("sunburst_widget") or {}),
@@ -275,28 +288,31 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
         .map(argnames=["view", "data"], argvalues=sunburst_html)
     )
 
+    del sunburst_html
+
     sunburst_merged = (
         task(merge_widget_views)
         .validate()
         .set_task_instance_id("sunburst_merged")
         .handle_errors()
-        .with_tracing()
         .skipif(
             conditions=[
                 never,
             ],
             unpack_depth=1,
         )
+        .with_tracing()
         .partial(widgets=sunburst_widget, **(params.get("sunburst_merged") or {}))
         .call()
     )
+
+    del sunburst_widget
 
     dashboard = (
         task(gather_dashboard)
         .validate()
         .set_task_instance_id("dashboard")
         .handle_errors()
-        .with_tracing()
         .skipif(
             conditions=[
                 any_is_empty_df,
@@ -304,6 +320,7 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
             ],
             unpack_depth=1,
         )
+        .with_tracing()
         .partial(
             details=workflow_details,
             widgets=[sunburst_merged],
@@ -313,5 +330,7 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
         )
         .call()
     )
+
+    del workflow_details, time_range, groupers, sunburst_merged
 
     return dashboard
